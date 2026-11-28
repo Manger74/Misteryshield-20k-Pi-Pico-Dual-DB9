@@ -2,8 +2,45 @@
 
 Geprüftes Design: [MiSTle-Dev/Boards – misteryshield20k_rpipico_dual_db9](https://github.com/MiSTle-Dev/Boards/tree/main/misteryshield20k_rpipico_dual_db9) (Rev. V1, KiCad 9.0.7, Stand 2026-01-25)
 
-**Methode:** Manuelle Durchsicht beider Schaltplanblätter, Auswertung der IPC-Netzliste (`production/netlist.ipc`), der BOM, der Bestückungsliste und der PCB-Datei per Skript.
-**Nicht durchgeführt:** Ein echter ERC/DRC-Lauf mit `kicad-cli`, weil KiCad 9 in der Review-Umgebung nicht installiert werden konnte.
+**Methode:** Manuelle Durchsicht beider Schaltplanblätter, Auswertung der IPC-Netzliste (`production/netlist.ipc`), der BOM, der Bestückungsliste und der PCB-Datei per Skript, dazu ERC und DRC mit `kicad-cli` 9.0.9 (Reports in [`reports/`](reports/)).
+
+---
+
+## 🔍 ERC / DRC (kicad-cli 9.0.9)
+
+### DRC: sauber ✔️
+
+`kicad-cli pcb drc --schematic-parity --severity-all`
+
+| Prüfung | Ergebnis |
+|---|---|
+| Abstände, Kurzschlüsse, Bahnbreiten | **0 Fehler** |
+| Nicht verbundene Pads | **0** |
+| Schaltplan-Parity | 1 Warnung: Value-Feld von D1 im Layout weicht vom Schaltplan ab (`SMF5.0A (TVS DIODE 5V)`), nur kosmetisch |
+| Silkscreen | 12× Silk von Lötstopplack beschnitten, 4× Silk am Platinenrand (DB9-Gehäuse J1/J2 ragen bewusst über den Rand), nur kosmetisch |
+| Footprint ≠ Bibliothek | 60× `lib_footprint_mismatch`, das heißt nur, dass die Footprints im Board von der aktuellen Bibliotheksversion abweichen; kein Fehler |
+
+### ERC: keine echten Fehler
+
+`kicad-cli sch erc --severity-all` meldet 98 Fehler und 279 Warnungen. Bei der Durchsicht sind **alle** davon Fehlalarme oder kosmetische Punkte:
+
+| Meldung | Anzahl | Bewertung |
+|---|---|---|
+| `pin_not_connected` | 78 | Alle an **U3 (Tang Nano)** und **A1 (Pi Pico)**. Das sind die rot durchgestrichenen Referenzsymbole; die echten Verbindungen laufen über die Sockel J4/J7/J8/J9. Fehlalarm. |
+| `power_pin_not_driven` | 18 | Kein `PWR_FLAG` auf +5V / +3.3V / GND / 3V3. Die Spannungen kommen von Steckverbindern, das kann der ERC nicht wissen. Fehlalarm. |
+| `pin_not_driven` | 2 | Pico RUN und 3V3_EN offen, beide haben intern Pull-ups. Fehlalarm. |
+| `endpoint_off_grid` | 160 | Pins/Drahtenden außerhalb des 1,27-mm-Rasters. Kosmetisch, aber Ursache für Verbindungen, die nur „optisch“ bestehen; hier geprüft: Netzliste ist korrekt. |
+| `multiple_net_names` | 10 | Zwei Labels am selben Netz (z. B. `P73` + `SPARE_BTN1`, `LED0` + `Power LED`). Gewollt, kosmetisch. |
+| `pin_to_pin` | 10 | USB-C-Symbol U1 hat Pins vom Typ „Unspecified“. Kosmetisch. |
+| `unconnected_wire_endpoint` | 6 | Drahtstummel an Labels (PI_UART_TX/RX, UP_D+/–, Debug-Header). Netzliste korrekt, kosmetisch. |
+| `global_label_dangling` | 3 | LED3 / LED4 / LED5 nur am Tang-Pin. Gewollt. |
+| `lib_symbol_*` | 89 | Symbole weichen von der installierten Bibliothek ab oder stammen aus nicht vorhandenen Bibliotheken (`Geralds_Library`, `PCM_*`, `wch_mcu_peripheral` …). Kein Fehler. |
+| `footprint_link_issues` | 1 | U1 (USB-C) hat einen Footprint ohne Bibliotheksnamen. Kosmetisch. |
+
+**Vorschlag zum Aufräumen**, damit der ERC beim nächsten Mal wirklich aussagekräftig ist:
+- U3 und A1 als „Nicht bestücken“ / „Vom Board ausschließen“ markieren oder deren Pins mit No-Connect-Flags versehen.
+- `PWR_FLAG` an +5V (hinter J5), +3.3V, 3V3 (CH334U) und GND setzen.
+- Schaltplan mit „Auf Raster ausrichten“ bereinigen.
 
 ---
 
@@ -65,11 +102,7 @@ J6 ist so belegt: Pin 1 GND, Pin 2 +5 V, Pin 3 MIDI_TX, Pin 4 MIDI_RX.
 
 ## Nächste Schritte
 
-1. ERC und DRC lokal mit KiCad 9 ausführen:
-   ```
-   kicad-cli sch erc misteryshield20k_rpipico_dual_db9.kicad_sch
-   kicad-cli pcb drc misteryshield20k_rpipico_dual_db9.kicad_pcb
-   ```
+1. ERC aufräumen (siehe oben), damit künftige Läufe nur echte Fehler zeigen.
 2. USB-C-Power-Test mit einem C-auf-C-Kabel und einem PD-Netzteil.
 3. R32 tauschen und die LED-Helligkeiten angleichen.
 4. MIDI-Pinout gegen die M5-Unit prüfen und testen.

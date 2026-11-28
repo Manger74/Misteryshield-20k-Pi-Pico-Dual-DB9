@@ -2,8 +2,45 @@
 
 Reviewed design: [MiSTle-Dev/Boards – misteryshield20k_rpipico_dual_db9](https://github.com/MiSTle-Dev/Boards/tree/main/misteryshield20k_rpipico_dual_db9) (Rev. V1, KiCad 9.0.7, dated 2026-01-25)
 
-**Method:** Manual review of both schematic sheets, and a scripted analysis of the IPC netlist (`production/netlist.ipc`), the BOM, the placement file and the PCB file.
-**Not done:** A real ERC/DRC run with `kicad-cli`, because KiCad 9 could not be installed in the review environment.
+**Method:** Manual review of both schematic sheets, a scripted analysis of the IPC netlist (`production/netlist.ipc`), the BOM, the placement file and the PCB file, plus ERC and DRC with `kicad-cli` 9.0.9 (reports in [`reports/`](reports/)).
+
+---
+
+## 🔍 ERC / DRC (kicad-cli 9.0.9)
+
+### DRC: clean ✔️
+
+`kicad-cli pcb drc --schematic-parity --severity-all`
+
+| Check | Result |
+|---|---|
+| Clearances, shorts, track widths | **0 errors** |
+| Unconnected pads | **0** |
+| Schematic parity | 1 warning: D1's value field in the layout differs from the schematic (`SMF5.0A (TVS DIODE 5V)`); cosmetic only |
+| Silkscreen | 12× silk clipped by solder mask, 4× silk at the board edge (DB9 housings J1/J2 overhang the edge by design); cosmetic only |
+| Footprint ≠ library | 60× `lib_footprint_mismatch`, meaning only that the board's footprints differ from the current library version; not an error |
+
+### ERC: no real errors
+
+`kicad-cli sch erc --severity-all` reports 98 errors and 279 warnings. On review, **all** of them are false positives or cosmetic:
+
+| Message | Count | Assessment |
+|---|---|---|
+| `pin_not_connected` | 78 | All on **U3 (Tang Nano)** and **A1 (Pi Pico)**. These are the red crossed-out reference symbols; the real connections go through sockets J4/J7/J8/J9. False positive. |
+| `power_pin_not_driven` | 18 | No `PWR_FLAG` on +5V / +3.3V / GND / 3V3. The supplies come from connectors, which ERC cannot know. False positive. |
+| `pin_not_driven` | 2 | Pico RUN and 3V3_EN left open; both have internal pull-ups. False positive. |
+| `endpoint_off_grid` | 160 | Pins/wire ends off the 1.27 mm grid. Cosmetic, but a common cause of connections that only look connected; checked here: the netlist is correct. |
+| `multiple_net_names` | 10 | Two labels on the same net (e.g. `P73` + `SPARE_BTN1`, `LED0` + `Power LED`). Intentional, cosmetic. |
+| `pin_to_pin` | 10 | USB-C symbol U1 has pins of type "Unspecified". Cosmetic. |
+| `unconnected_wire_endpoint` | 6 | Wire stubs at labels (PI_UART_TX/RX, UP_D+/–, debug header). Netlist correct, cosmetic. |
+| `global_label_dangling` | 3 | LED3 / LED4 / LED5 only at the Tang pin. Intentional. |
+| `lib_symbol_*` | 89 | Symbols differ from the installed library or come from libraries that are not present (`Geralds_Library`, `PCM_*`, `wch_mcu_peripheral` …). Not an error. |
+| `footprint_link_issues` | 1 | U1 (USB-C) has a footprint without a library name. Cosmetic. |
+
+**Clean-up suggestion**, so that future ERC runs are actually meaningful:
+- Mark U3 and A1 as "Do not populate" / "Exclude from board", or put no-connect flags on their pins.
+- Add `PWR_FLAG` to +5V (after J5), +3.3V, 3V3 (CH334U) and GND.
+- Clean up the schematic with "Align to grid".
 
 ---
 
@@ -65,11 +102,7 @@ J6 is wired as: pin 1 GND, pin 2 +5 V, pin 3 MIDI_TX, pin 4 MIDI_RX.
 
 ## Next steps
 
-1. Run ERC and DRC locally with KiCad 9:
-   ```
-   kicad-cli sch erc misteryshield20k_rpipico_dual_db9.kicad_sch
-   kicad-cli pcb drc misteryshield20k_rpipico_dual_db9.kicad_pcb
-   ```
+1. Clean up the ERC (see above) so future runs show only real errors.
 2. Test the USB-C power input with a C-to-C cable and a PD charger.
 3. Replace R32 and even out the LED brightness.
 4. Check the MIDI pinout against the M5 unit and test it.
